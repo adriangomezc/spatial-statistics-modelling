@@ -1,0 +1,13 @@
+model,term,odds_ratio_per_0.1,lower95,upper95,p_value
+Binomial GLM,income,1.018,0.98,1.056,0.358
+Binomial GLM,ageing,0.941,0.878,1.009,0.086
+Binomial GLM,unemployment,1.028,0.965,1.094,0.393
+Quasi-binomial GLM,income,1.018,0.964,1.074,0.525
+Quasi-binomial GLM,ageing,0.941,0.852,1.04,0.234
+Quasi-binomial GLM,unemployment,1.028,0.939,1.125,0.554
+Binomial + unstructured effect,income,1.015,0.959,1.075,0.604
+Binomial + unstructured effect,ageing,0.948,0.853,1.053,0.317
+Binomial + unstructured effect,unemployment,1.028,0.934,1.131,0.572
+Binomial + spatial effect (MRF),income,1.009,0.954,1.067,0.766
+Binomial + spatial effect (MRF),ageing,0.95,0.861,1.049,0.315
+Binomial + spatial effect (MRF),unemployment,1.016,0.929,1.112,0.721

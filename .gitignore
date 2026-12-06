@@ -1,0 +1,25 @@
+# R
+.Rhistory
+.Rapp.history
+.RData
+.RDataTmp
+.Ruserdata
+.Renviron
+.Rproj.user/
+*.Rproj
+
+# Quarto / knitr
+/.quarto/
+report/.quarto/
+report/*_files/
+*_cache/
+*.utf8.md
+*.knit.md
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Intermediate plot objects (rebuilt by run_all.R)
+outputs/cache/

@@ -1,0 +1,4 @@
+term,estimate,std_error,r_squared
+(Intercept),861.18,12.89,0.87
+x,23.43,3,0.87
+y,68.84,2.94,0.87

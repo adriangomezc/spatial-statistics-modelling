@@ -1,0 +1,215 @@
+---
+title: "Spatial statistics in R"
+subtitle: "Geostatistics, point patterns and areal data, each with model checking"
+author: "Adrián Gómez Conde"
+date: last-modified
+output-file: index.html
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 2
+    embed-resources: true
+    fig-align: center
+execute:
+  echo: false
+  warning: false
+  message: false
+knitr:
+  opts_knit:
+    root.dir: ".."
+---
+
+```{r setup}
+library(readr); library(dplyr); library(knitr)
+tab <- function(name) read_csv(file.path("outputs/tables", paste0(name, ".csv")), show_col_types = FALSE)
+# Paths are relative to report/ (where pandoc runs); knitr runs from the project root.
+fig <- function(name) knitr::include_graphics(file.path("..", "outputs/figures", paste0(name, ".png")), error = FALSE)
+fmt <- function(x, d = 0) formatC(x, format = "f", digits = d, big.mark = ",")
+
+geo  <- tab("geo_summary"); trend <- tab("geo_linear_trend"); cvg <- tab("geo_model_selection_cv")
+pt   <- tab("geo_point_prediction")
+csr  <- tab("pp_csr_tests"); ppm_tab <- tab("pp_fitted_models")
+asum <- tab("areal_summary"); funnel <- tab("areal_funnel_outliers"); ebs <- tab("areal_eb_shrinkage")
+mor  <- tab("areal_moran_tests"); cmp <- tab("areal_model_comparison"); ors <- tab("areal_odds_ratios")
+best_geo <- cvg |> filter(calibrated) |> slice_min(cv_rmse, n = 1)
+ok <- cvg |> filter(fit_converged)
+```
+
+::: {.callout-note}
+**All data are simulated teaching datasets.** The municipal boundaries of Castellón (Spain) are real. Every value attached to them, and every value in the other two datasets, is simulated. The point of this report is the method and the model checking, not conclusions about real places. Details are in `data/README.md`.
+:::
+
+```{r}
+fig("fig00_overview")
+```
+
+Spatial data come in three main forms, and each needs its own tools:
+
+| Data type | Question | Methods |
+|---|---|---|
+| **Geostatistical**: a continuous variable measured at fixed points | What is the value everywhere else, and how sure are we? | Trend surfaces, variograms, universal kriging, leave-one-out cross-validation |
+| **Point patterns**: the locations of events are the data | Are events random, clustered or regular? | Quadrat counts, Clark-Evans, L and G functions with Monte Carlo envelopes, kernel intensity, Poisson / Strauss / Thomas models |
+| **Areal (lattice)**: counts aggregated by administrative unit | Which areas really differ, and is there spatial structure? | Funnel plot, empirical Bayes smoothing, Moran's I, binomial models with unstructured and Markov random field effects |
+
+# 1. Geostatistics: an elevation map from 100 measurements
+
+## Exploration
+
+```{r}
+fig("fig01_geo_exploration")
+```
+
+Elevation ranges from `r fmt(geo$min)` m to `r fmt(geo$max)` m (mean `r fmt(geo$mean)` m, SD `r fmt(geo$sd)` m). It rises strongly with *y* and less with *x*: a plane in the two coordinates explains **`r fmt(100 * trend$r_squared[1])`%** of the variance. The mean is not constant, so ordinary kriging is not the natural starting point.
+
+## Variograms
+
+```{r}
+fig("fig02_geo_variograms")
+```
+
+On the raw data the semivariance keeps growing with distance, which is the signature of a trend. Once the trend is removed, the residual variogram levels off.
+
+## Choosing the model by cross-validation
+
+Instead of choosing by eye, every combination of **trend** (constant, linear, quadratic) and **covariance family** (exponential, spherical, Matérn with κ = 1.5) was fitted. Each one was then assessed by leave-one-out cross-validation: each point is predicted from the other 99. `r nrow(ok)` of the 9 combinations could be fitted; the other two give a negative range.
+
+```{r}
+fig("fig03_geo_cross_validation")
+```
+
+```{r}
+ok |> transmute(Trend = trend, Covariance = variogram, `Nugget (% of variance)` = fmt(nugget_share_pct),
+                `Range` = fmt(range, 2), `CV RMSE (m)` = fmt(cv_rmse, 1), `CV MAE (m)` = fmt(cv_mae, 1),
+                `MSSE` = fmt(cv_mean_sq_std_error, 2), `95% coverage` = paste0(fmt(cv_coverage95), "%")) |>
+  kable(align = "llrrrrrr")
+```
+
+*MSSE: mean squared standardised error, (observed − predicted)² / kriging variance. It should be close to 1 if the kriging standard errors are honest.*
+
+The models are almost indistinguishable in accuracy: cross-validated RMSE goes from `r fmt(min(ok$cv_rmse), 1)` to `r fmt(max(ok$cv_rmse), 1)` m. What separates them is **calibration**. Two constant-mean models give standard errors that are far too large (MSSE `r fmt(min(ok$cv_mean_sq_std_error), 2)`–`r fmt(sort(ok$cv_mean_sq_std_error)[2], 2)`): their variograms try to absorb the trend with a range larger than the study area. The selection rule is therefore *lowest RMSE among models with MSSE between 0.8 and 1.2*. It chooses the **`r tolower(best_geo$trend)` with `r tolower(best_geo$variogram)` covariance**.
+
+The nugget is **`r fmt(best_geo$nugget_share_pct)`%** of the residual variance. Almost half of the variation left after the trend is not spatially structured at the sampling scale. That limits how precise any interpolation can be.
+
+## Kriging map and the point (3, 3)
+
+```{r}
+fig("fig04_geo_kriging_maps")
+```
+
+At the unsampled location (3, 3) universal kriging predicts **`r fmt(pt$prediction, 1)` m**, with a standard error of `r fmt(pt$standard_error, 1)` m. The 95% prediction interval is [`r fmt(pt$lower95, 1)`, `r fmt(pt$upper95, 1)`] m. Cross-validation shows that intervals of this kind contained the true value in `r fmt(best_geo$cv_coverage95)`% of cases.
+
+# 2. Point patterns: random, regular or clustered?
+
+```{r}
+fig("fig05_pp_overview")
+```
+
+## Tests of complete spatial randomness (CSR)
+
+```{r}
+csr |> transmute(Pattern = tools::toTitleCase(pattern), Events = n,
+                 `Quadrat χ² p` = fmt(quadrat_p, 3), `Clark-Evans R` = fmt(clark_evans_R, 2),
+                 `Clark-Evans p` = ifelse(clark_evans_p < 0.001, "< 0.001", fmt(clark_evans_p, 3)),
+                 `DCLF test (L) p` = fmt(dclf_L_p, 3), Conclusion = structure) |>
+  kable(align = "lrrrrrl")
+```
+
+*Clark-Evans R: mean nearest-neighbour distance relative to CSR (Donnelly edge correction); R > 1 regular, R < 1 clustered. DCLF: Diggle-Cressie-Loosmore-Ford test on the L function with 199 simulations (smallest attainable p = 0.005).*
+
+```{r}
+fig("fig06_pp_L_envelopes")
+fig("fig07_pp_G_envelopes")
+```
+
+The envelopes are **global**: the whole observed curve should stay inside the band under CSR. That avoids the multiple-testing problem of reading pointwise bands at many distances.
+
+- **Nests** are compatible with CSR on every test.
+- **Trees** are regular. No tree has a neighbour closer than `r fmt(csr$min_nn_distance[csr$pattern == "trees"], 3)`, which is why G(r) stays at 0 up to that distance.
+- **Robberies** and **truffles** are clustered over most of the distances examined.
+
+The quadrat test misses nothing here, but it only compares counts in 16 cells. The distance-based functions show *at which scales* the structure appears.
+
+```{r}
+fig("fig08_pp_kernel_intensity")
+```
+
+## Models that reproduce each pattern
+
+Testing CSR only says what a pattern is *not*. The next step is to fit a point-process model consistent with what was found, then check it with envelopes simulated **from the fitted model**:
+
+```{r}
+ppm_tab |> transmute(Pattern = tools::toTitleCase(pattern), Model = model,
+                     `Goodness of fit, DCLF p` = fmt(gof_dclf_L_p, 2)) |>
+  kable(align = "llr")
+```
+
+```{r}
+fig("fig09_pp_model_check")
+```
+
+All four fitted models are consistent with the data (p > 0.05): a homogeneous Poisson process for nests, a hard-core process for trees and Thomas cluster processes for robberies and truffles. The Thomas parameters have a direct interpretation: roughly 19-25 cluster centres per unit area, each with 10-15 events, spread with a standard deviation of about 0.075.
+
+# 3. Areal data: small-area prevalence by municipality
+
+The dataset covers `r asum$municipalities` municipalities and `r fmt(asum$children)` tested children. Each municipality tested between `r asum$min_children` and `r asum$max_children` children, and the overall proportion of cases is `r fmt(asum$overall_prevalence_pct, 1)`% (simulated).
+
+## How much of the variation is real?
+
+```{r}
+fig("fig10_area_funnel")
+```
+
+With 10-20 children per municipality, raw proportions can easily range from 10% to 90% by chance alone. The funnel plot compares each municipality with what binomial sampling would produce. **`r funnel$n_outside_998` municipalities lie outside the 99.8% limits**, where about `r fmt(funnel$expected_outside_998, 1)` would be expected. The Pearson dispersion ratio is `r fmt(funnel$dispersion_null_model, 2)`. Part of the variation is therefore real heterogeneity, not just noise.
+
+```{r}
+fig("fig11_area_prevalence_maps")
+```
+
+Empirical Bayes smoothing combines each municipality's proportion with the provincial average, weighted by how informative its own sample is. Here the weight on a municipality's own data ranges from `r fmt(100 * ebs$min_weight)`% to `r fmt(100 * ebs$max_weight)`%. The method-of-moments estimate of the real between-municipality standard deviation is `r fmt(ebs$between_sd_pct, 1)` percentage points.
+
+*Technical note:* `spdep::EBest` assumes Poisson counts (variance *p/n*). With a prevalence near 50% that overstates the sampling noise and shrinks every municipality to the same value, so the binomial version is computed in the script.
+
+## Is there spatial structure?
+
+```{r}
+fig("fig12_area_neighbours")
+mor |> transmute(Test = test, `Moran's I` = fmt(statistic, 3), `p-value` = fmt(p_value, 3)) |> kable()
+```
+
+Neighbouring municipalities are only weakly alike (Moran's I ≈ `r fmt(mor$statistic[2], 2)`, p = `r fmt(mor$p_value[2], 2)`). The rate-adjusted version uses residuals standardised by each municipality's sample size, so small municipalities do not dominate.
+
+## Models
+
+All models are binomial regressions of cases on three socioeconomic indices. They differ in how they handle the extra variation:
+
+```{r}
+cmp |> transmute(Model = model, AIC = ifelse(is.na(AIC), "-", fmt(AIC, 1)),
+                 `Effective df` = fmt(effective_df, 1), Dispersion = fmt(dispersion, 2),
+                 `Residual Moran's I` = fmt(residual_moran_I, 3), `p-value` = fmt(residual_moran_p, 3)) |>
+  kable(align = "lrrrrr")
+```
+
+*AIC for the random-effect models is mgcv's conditional AIC. The quasi-binomial model has no likelihood, so it has no AIC.*
+
+- **The plain binomial GLM is overdispersed** (dispersion `r fmt(cmp$dispersion[1], 2)`), so its standard errors are too small. Correcting the dispersion (quasi-binomial) widens every interval by a factor of about `r fmt(sqrt(cmp$dispersion[2]), 1)`.
+- **Both random-effect models absorb the overdispersion** (dispersion ≈ 1) and have a much lower AIC than the GLM. The unstructured effect has a slightly lower AIC (`r fmt(cmp$AIC[3], 1)` vs `r fmt(cmp$AIC[4], 1)`).
+- **Only the spatial (MRF) effect removes the residual autocorrelation.** Residual Moran's I drops from `r fmt(cmp$residual_moran_I[1], 3)` to `r fmt(cmp$residual_moran_I[4], 3)` (p = `r fmt(cmp$residual_moran_p[4], 2)`). The extra variation is mostly local, with a weak spatial component. A BYM-type model with both effects would be the natural next step.
+
+```{r}
+fig("fig13_area_odds_ratios")
+```
+
+None of the three indices is associated with the outcome once the extra variation is accounted for. In the naive GLM the ageing index comes closest (OR `r fmt(ors$odds_ratio_per_0.1[ors$model == "Binomial GLM" & ors$term == "ageing"], 2)` per +0.1, p = `r fmt(ors$p_value[ors$model == "Binomial GLM" & ors$term == "ageing"], 3)`). In the spatial model its p-value is `r fmt(ors$p_value[ors$model == "Binomial + spatial effect (MRF)" & ors$term == "ageing"], 2)`. Ignoring overdispersion would make weak associations look stronger than they are.
+
+```{r}
+fig("fig14_area_spatial_model")
+```
+
+# Reproducibility
+
+```
+Rscript run_all.R
+```
+
+This runs the four analysis scripts in about two minutes and renders this report. Package versions are in `outputs/session_info.txt`.

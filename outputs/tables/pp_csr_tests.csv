@@ -1,0 +1,5 @@
+pattern,n,intensity,mean_nn_distance,min_nn_distance,quadrat_chi2,quadrat_p,clark_evans_R,clark_evans_p,dclf_L_p,structure
+nests,242,242,0.0323,0.0036,13.4711,0.8681,0.9778,0.4976,0.35,compatible with CSR
+trees,107,107,0.0715,0.0601,3.5047,0.0021,1.4194,0,0.005,regular (inhibition)
+robberies,278,278,0.0257,0.001,148.3597,0,0.8363,0,0.005,clustered
+truffles,262,262,0.0262,0.0032,82.916,0,0.8256,0,0.005,clustered

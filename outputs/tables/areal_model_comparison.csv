@@ -1,0 +1,5 @@
+model,AIC,effective_df,random_effect_edf,dispersion,residual_moran_I,residual_moran_p
+Binomial GLM,704.211,4,NA,2.083,0.075,0.067
+Quasi-binomial GLM,NA,4,NA,2.083,0.075,0.067
+Binomial + unstructured effect,623.359,75.86,71.86,0.979,0.071,0.073
+Binomial + spatial effect (MRF),625.864,68.041,64.041,1.117,0.029,0.256

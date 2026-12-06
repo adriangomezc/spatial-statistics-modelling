@@ -1,0 +1,5 @@
+pattern,structure,model,gof_dclf_L_p
+nests,compatible with CSR,"Homogeneous Poisson, intensity = 242",0.255
+trees,regular (inhibition),"Strauss with gamma ~ 0, i.e. a hard core: no two events closer than r = 0.060",0.175
+robberies,clustered,"Thomas cluster, 18.8 parents per unit area, 14.8 offspring each, cluster sd = 0.074",0.83
+truffles,clustered,"Thomas cluster, 24.9 parents per unit area, 10.5 offspring each, cluster sd = 0.076",0.94
